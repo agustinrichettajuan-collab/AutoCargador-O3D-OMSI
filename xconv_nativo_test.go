@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"os"
@@ -133,5 +134,30 @@ func TestSeparadosConEne(t *testing.T) {
 	}
 	if _, err := os.Stat(o3d); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHuesosYVistaPrevia(t *testing.T) {
+	d := t.TempDir()
+	conHueso := strings.Replace(xPrueba, "  MeshMaterialList {", "  SkinWeights {\n   \"Hueso1\";\n   2;\n   0, 2;\n   1.0, 0.5;\n   1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;;\n  }\n  MeshMaterialList {", 1)
+	x := filepath.Join(d, "h.x")
+	os.WriteFile(x, []byte(conHueso), 0644)
+	op := opcionesNativo{Op: [8]bool{4: true, 6: true}}
+	pv, err := vistaPreviaX(x, op)
+	if err != nil || !strings.Contains(pv, "1 hueso") || !strings.Contains(pv, "Pintura.bmp") {
+		t.Fatal(err, pv)
+	}
+	o3d, _, err := convertirNativo(x, filepath.Join(d, "h.o3d"), op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(o3d)
+	i := bytes.LastIndex(b, []byte{0x54, 1, 0, 6})
+	if i < 0 || string(b[i+4:i+10]) != "Hueso1" {
+		t.Fatalf("no se escribieron los huesos: %x", b[len(b)-40:])
+	}
+	// segundo guardado idéntico: no reescribe
+	if c, _ := escribirSiCambio(o3d, b); c {
+		t.Fatal("reescribió un archivo idéntico")
 	}
 }

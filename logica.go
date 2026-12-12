@@ -222,6 +222,8 @@ type instantanea struct {
 	cfg            string
 	antes, despues []byte
 	ancla          ancla
+	hora           time.Time
+	detalle        string
 }
 
 var historial []instantanea
@@ -234,12 +236,26 @@ func deshacer(forzar bool) (ancla, error) {
 	if len(historial) == 0 {
 		return anclaFinal, errors.New("no hay ninguna carga para deshacer")
 	}
-	ult := historial[len(historial)-1]
-	ini := len(historial) - 1
-	for ini > 0 && historial[ini-1].id == ult.id {
-		ini--
+	return deshacerHasta(historial[len(historial)-1].id, forzar)
+}
+
+// Deshace la carga con ese id y también todas las posteriores.
+func deshacerHasta(id int, forzar bool) (ancla, error) {
+	ini := -1
+	for i, h := range historial {
+		if h.id == id {
+			ini = i
+			break
+		}
 	}
+	if ini < 0 {
+		return anclaFinal, errors.New("esa carga ya no está en el historial")
+	}
+	ult := historial[len(historial)-1]
 	primera := historial[ini]
+	if primera.cfg != ult.cfg {
+		return anclaFinal, errors.New("las cargas posteriores son de otro cfg; deshacé primero las más nuevas")
+	}
 	actual, err := os.ReadFile(ult.cfg)
 	if err != nil {
 		return anclaFinal, err
@@ -314,7 +330,7 @@ func escribirBloques(cfg string, bloques []string, a ancla, id int) (ancla, erro
 	if err := os.WriteFile(cfg, out.Bytes(), 0644); err != nil {
 		return a, fmt.Errorf("no se pudo escribir el cfg (¿está abierto en otro programa?): %v", err)
 	}
-	historial = append(historial, instantanea{id, cfg, raw, append([]byte(nil), out.Bytes()...), a})
+	historial = append(historial, instantanea{id, cfg, raw, append([]byte(nil), out.Bytes()...), a, time.Now(), fmt.Sprintf("%d bloque(s) en %s", len(bloques), filepath.Base(cfg))})
 	if len(historial) > 60 {
 		historial = historial[len(historial)-60:]
 	}
@@ -348,8 +364,8 @@ func agregarA(cfg string, op opciones, a ancla, rutas []string) (ancla, error) {
 		ya[k] = true
 		tipo, extra, final := op.Tipo, "", false
 		if r := reglaPara(rel, op.Reglas); r != nil {
-			if r.Tipo == "exterior" || r.Tipo == "interior" {
-				tipo = r.Tipo
+			if _, ok := op.Plantillas[r.Tipo]; ok && r.Tipo != "" {
+				tipo = r.Tipo // exterior, interior o una plantilla propia
 			}
 			if strings.TrimSpace(r.Extra) != "" {
 				extra = "\r\n\r\n" + strings.Trim(r.Extra, "\r\n")
@@ -827,8 +843,17 @@ func generarInforme(cfg, dirVigilada string) (string, []faltante, error) {
 	}
 	sort.Strings(raros)
 	sort.Strings(sinUso)
-	repetidas, bloquesMal, matlMal, archMal := revisarEstructura(lineas, aRuta)
+	hz := revisarEstructura(lineas, aRuta, cargarVariables(busDir))
+	repetidas, bloquesMal, matlMal, archMal := hz.Repetidas, hz.Bloques, hz.Matls, hz.Archivos
 	sort.Strings(repetidas)
+	var pesadas []string
+	for i, p := range hz.Pesadas {
+		if i >= 10 || p.Tri < 15000 {
+			break
+		}
+		pesadas = append(pesadas, fmt.Sprintf("%s: %d triángulos", p.Rel, p.Tri))
+	}
+	pesadas = append([]string{fmt.Sprintf("Total de triángulos de todas las mallas cargadas: %d", hz.TotalTri)}, pesadas...)
 	var b strings.Builder
 	sec := func(titulo string, items []string, vacio string) {
 		fmt.Fprintf(&b, "%s (%d)\r\n", titulo, len(items))
@@ -851,6 +876,9 @@ func generarInforme(cfg, dirVigilada string) (string, []faltante, error) {
 	sec("8) ARCHIVOS .o3d DAÑADOS O VACÍOS", archMal, "Todo bien: los .o3d se pueden leer.")
 	sec("9) NOMBRES DE TEXTURA SOSPECHOSOS", raros, "Todo bien: los nombres coinciden con los archivos.")
 	sec("10) TEXTURAS EN LA CARPETA texture QUE NINGÚN .o3d NI [matl] USA (solo informativo, no se borra nada)", sinUso, "Todo bien: todas se usan.")
+	sec("11) POSIBLE ERROR DE EXTERIOR / INTERIOR (según el nombre de la malla)", hz.Ilum, "Todo bien: no hay nombres que contradigan el tipo de bloque.")
+	sec("12) MATERIALES SIN TEXTURA", hz.SinTex, "Todo bien: todos los materiales tienen textura o un [matl] que la pone.")
+	sec("13) PESO DE LAS MALLAS (las más pesadas, desde 15.000 triángulos)", pesadas, "")
 	return b.String(), faltan, nil
 }
 

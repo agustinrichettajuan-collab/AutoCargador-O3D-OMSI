@@ -16,9 +16,10 @@ import (
 	"time"
 )
 
+// Valores por defecto para compilaciones hechas a mano; GitHub Actions los pisa con -X.
 var (
-	version = "dev"
-	repo    = ""
+	version = "v1.0.3"
+	repo    = "agustinrichettajuan-collab/AutoCargador-O3D-OMSI"
 )
 
 type infoRelease struct {
@@ -63,7 +64,7 @@ func versionMayor(nueva, actual string) bool {
 
 func ultimaVersion() (*infoRelease, error) {
 	if repo == "" {
-		return nil, errors.New("esta copia del programa no está vinculada a un repositorio de GitHub (se compiló a mano)")
+		return nil, errors.New("no hay repositorio configurado")
 	}
 	cli := &http.Client{Timeout: 15 * time.Second}
 	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil)

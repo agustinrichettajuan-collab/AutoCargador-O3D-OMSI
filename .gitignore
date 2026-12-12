@@ -1,0 +1,10 @@
+*.bak_*
+*.exe
+*.nuevo
+*.viejo
+*_opciones.txt
+*_perfiles/
+*_plantillas.txt
+*_reglas.txt
+Informe_cfg_*.txt
+Respaldos/

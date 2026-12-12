@@ -13,8 +13,10 @@ Bajá el último `AutoCargador_O3D_OMSI.exe` desde la sección **Releases** de e
 - Modo manual (elegís los `.o3d`) y modo automático (vigila una carpeta).
 - Convierte `.x` (texto) a `.o3d` v7 con conversor propio, o usa OmsiXConv.
 - Copia texturas que faltan desde otros colectivos de `Vehicles`.
-- "Revisar cfg": mallas rotas o repetidas, bloques mal armados, `[matl]`/`[matl_change]`/`[matl_item]`/`[matl_nightmap]` con errores, texturas faltantes o con medidas malas, `.o3d` dañados, texturas sin usar. El informe se puede guardar en `.txt`.
-- Deshacer última carga y copias de seguridad del cfg.
+- "Revisar cfg": mallas rotas o repetidas, bloques mal armados, `[matl]`/`[matl_change]`/`[matl_item]`/`[matl_nightmap]` con errores, texturas faltantes o con medidas malas, `.o3d` dañados, texturas sin usar, posibles errores de exterior/interior, materiales sin textura, variables de `[matl_change]` inexistentes y peso de las mallas. El informe se puede guardar en `.txt`.
+- Deshacer última carga, historial de cargas (deshacer cualquiera) y copias de seguridad del cfg.
+- Herramientas: perfiles por colectivo, renombrar mallas (cfg y archivo), respaldos en .zip, plantillas propias de bloques y aviso sonoro.
+- El conversor también convierte huesos (SkinWeights) y tiene vista previa del `.x`.
 
 Dentro del programa, el botón **Ayuda** explica todo con más detalle.
 

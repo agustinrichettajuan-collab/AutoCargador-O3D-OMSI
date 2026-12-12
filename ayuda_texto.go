@@ -53,6 +53,10 @@ QUÉ REVISA "REVISAR CFG"
 8) .o3d dañados, cortados o vacíos.
 9) Nombres de textura sospechosos (con espacios o con mayúsculas distintas a las del archivo).
 10) Texturas de la carpeta texture que nada usa (solo informativo, no borra nada).
+11) Posible error de exterior/interior según el nombre de la malla (por ejemplo "Asiento" cargado con -1 -1 -1 -1). Es una pista: revisalo, puede ser correcto.
+12) Materiales del .o3d sin textura y sin [matl] que se la ponga.
+13) Peso de las mallas: total de triángulos y las más pesadas.
+Además, en el punto 7 se comprueba que la variable de [matl_change] exista en los archivos *varlist*.txt del bus.
 El botón "Guardar informe (.txt)" deja el informe como archivo junto al programa.
 (La revisión de materiales funciona con .o3d de OMSI 2 sin encriptar.)
 
@@ -60,7 +64,18 @@ El botón "Guardar informe (.txt)" deja el informe como archivo junto al program
 CONVERSOR .x -> .o3d INTEGRADO
 - Lee archivos .x en formato TEXTO (en Blender: exportar .x con "Text Mode"). Los binarios o comprimidos no se pueden leer.
 - Casillas: Archivos separados (un .o3d por objeto), Quitar especular, Eje Z arriba (si el .x viene de Blender sin corregir), Optimizar materiales y vértices, Todas las normales hacia arriba, Ignorar la posición de los grupos, y Invertir caras (si el modelo se ve "al revés" en OMSI).
-- Todavía no convierte huesos ni animaciones de esqueleto.
+- Convierte también los huesos (SkinWeights) del .x. Esta parte no se pudo comparar con OmsiXConv: probala con una pieza con esqueleto antes de usarla en serio.
+- "Vista previa de un .x" muestra cuántos objetos, triángulos y texturas trae, sin escribir nada.
+- Si volvés a exportar y el .o3d sale idéntico, el archivo no se toca (así no se vuelve a cargar ni cambia su fecha).
+
+
+HERRAMIENTAS (botón "Herramientas...")
+- Perfiles de colectivo: guardás el cfg, la carpeta, el lugar de escritura, el tipo y las opciones con un nombre, y después cambiás de bus con un clic (con la vigilancia detenida).
+- Historial de cargas: lista de las cargas hechas desde que abriste el programa. Podés deshacer la que elijas y todas las posteriores.
+- Renombrar una malla: cambia el nombre en el cfg (en todos los lugares donde está) y, si querés, también el archivo .o3d. Se puede deshacer.
+- Respaldo: crea un .zip de la carpeta del cfg (model) en la carpeta "Respaldos" junto al programa, y permite restaurarlo. Ojo: no incluye las texturas.
+- Plantillas propias: abre un archivo de texto donde definís tus propios tipos de bloque (por ejemplo "Vidrio") con {ruta} y {extra}. Después, en "Editar reglas", elegís la plantilla en "Tipo de bloque".
+- Sonido: un aviso cuando en modo automático se carga o convierte algo.
 
 
 ACTUALIZACIONES
@@ -70,6 +85,8 @@ ACTUALIZACIONES
 ARCHIVOS QUE CREA EL PROGRAMA (junto al .exe)
 - <nombre>_opciones.txt: tus opciones y el lugar elegido.
 - <nombre>_reglas.txt: tus reglas por palabra clave.
+- <nombre>_plantillas.txt y la carpeta <nombre>_perfiles: tus plantillas y perfiles.
+- Carpeta Respaldos: los .zip de respaldo.
 - <cfg>.bak_fecha: copias de seguridad del cfg.
 
 

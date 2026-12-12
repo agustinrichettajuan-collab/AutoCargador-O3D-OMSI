@@ -5,7 +5,10 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -74,7 +77,20 @@ var tagsConIndice = map[string]bool{"[matl]": true, "[matl_envmap]": true, "[mat
 var tagsSoloTextura = map[string]bool{"[matl_nightmap]": true, "[matl_bumpmap]": true, "[matl_lightmap]": true}
 
 // Devuelve secciones de texto listas para el informe.
-func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, bloques, matls, archivos []string) {
+type pesada struct {
+	Rel string
+	Tri int
+}
+
+type hallazgos struct {
+	Repetidas, Bloques, Matls, Archivos, Ilum, SinTex []string
+	Pesadas                                           []pesada
+	TotalTri                                          int
+}
+
+// variables: nombres (en minúsculas) de los varlist del bus; nil = no se comprueba
+func revisarEstructura(lineas [][]byte, aRuta func(string) string, variables map[string]bool) (h hallazgos) {
+	repetidas, bloques, matls, archivos := &h.Repetidas, &h.Bloques, &h.Matls, &h.Archivos
 	n := len(lineas)
 	txt := func(i int) string {
 		if i < 0 || i >= n {
@@ -92,6 +108,7 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 	vistas := map[string][]int{}
 	cacheO3D := map[string]*resumenO3D{}
 	malos := map[string]bool{}
+	contados := map[string]bool{}
 	for k, ini := range inicios {
 		fin := n
 		if k+1 < len(inicios) {
@@ -100,7 +117,7 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 		etiqueta := tagDe(lineas[ini])
 		rel := txt(ini + 1)
 		if rel == "" || strings.HasPrefix(rel, "[") {
-			bloques = append(bloques, fmt.Sprintf("línea %d: %s sin ruta de archivo", ini+1, etiqueta))
+			*bloques = append(*bloques, fmt.Sprintf("línea %d: %s sin ruta de archivo", ini+1, etiqueta))
 			continue
 		}
 		low := strings.ToLower(rel)
@@ -116,18 +133,24 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 				switch {
 				case err != nil:
 					if !malos[low] {
-						archivos = append(archivos, fmt.Sprintf("%s: %v", rel, err))
+						*archivos = append(*archivos, fmt.Sprintf("%s: %v", rel, err))
 						malos[low] = true
 					}
 				case ok:
 					res = &rr
 					if rr.Triangulos == 0 && !malos[low] {
-						archivos = append(archivos, fmt.Sprintf("%s: no tiene triángulos (malla vacía)", rel))
+						*archivos = append(*archivos, fmt.Sprintf("%s: no tiene triángulos (malla vacía)", rel))
 						malos[low] = true
 					}
 				}
 				cacheO3D[low] = res
 			}
+		}
+
+		if res != nil && !contados[low] {
+			contados[low] = true
+			h.TotalTri += res.Triangulos
+			h.Pesadas = append(h.Pesadas, pesada{rel, res.Triangulos})
 		}
 
 		// [illumination_interior] solo para [mesh]
@@ -144,23 +167,26 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 						}
 					}
 					if !okv {
-						bloques = append(bloques, fmt.Sprintf("línea %d (%s): [illumination_interior] debe tener 4 números y tiene \"%s\"", j+2, rel, txt(j+1)))
+						*bloques = append(*bloques, fmt.Sprintf("línea %d (%s): [illumination_interior] debe tener 4 números y tiene \"%s\"", j+2, rel, txt(j+1)))
+					} else if aviso := avisoIluminacion(rel, c); aviso != "" {
+						h.Ilum = append(h.Ilum, fmt.Sprintf("línea %d (%s): %s", j+2, rel, aviso))
 					}
 					break
 				}
 			}
 			if !hay {
-				bloques = append(bloques, fmt.Sprintf("línea %d (%s): falta [illumination_interior]", ini+1, rel))
+				*bloques = append(*bloques, fmt.Sprintf("línea %d (%s): falta [illumination_interior]", ini+1, rel))
 			}
 		}
 
 		// [matl...] dentro del bloque
 		usados := map[string]int{}
+		cubiertos := map[int]bool{}
 		for j := ini + 1; j < fin; j++ {
 			t := tagDe(lineas[j])
 			if tagsSoloTextura[t] {
 				if tx := txt(j + 1); tx == "" || strings.HasPrefix(tx, "[") {
-					matls = append(matls, fmt.Sprintf("línea %d (%s): %s sin nombre de textura", j+1, rel, t))
+					*matls = append(*matls, fmt.Sprintf("línea %d (%s): %s sin nombre de textura", j+1, rel, t))
 				}
 				continue
 			}
@@ -169,27 +195,39 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 			}
 			tex, idxTxt := txt(j+1), txt(j+2)
 			if tex == "" || strings.HasPrefix(tex, "[") {
-				matls = append(matls, fmt.Sprintf("línea %d (%s): %s sin nombre de textura", j+1, rel, t))
+				*matls = append(*matls, fmt.Sprintf("línea %d (%s): %s sin nombre de textura", j+1, rel, t))
 				continue
 			}
 			idx, err := strconv.Atoi(idxTxt)
 			if err != nil {
-				matls = append(matls, fmt.Sprintf("línea %d (%s): %s %s -> falta el número de material (leí \"%s\")", j+1, rel, t, tex, idxTxt))
+				*matls = append(*matls, fmt.Sprintf("línea %d (%s): %s %s -> falta el número de material (leí \"%s\")", j+1, rel, t, tex, idxTxt))
 				continue
 			}
 			if res != nil && (idx < 0 || idx >= len(res.Materiales)) {
-				matls = append(matls, fmt.Sprintf("línea %d (%s): %s usa el material %d pero el .o3d solo tiene %d (0 a %d)", j+1, rel, t, idx, len(res.Materiales), len(res.Materiales)-1))
+				*matls = append(*matls, fmt.Sprintf("línea %d (%s): %s usa el material %d pero el .o3d solo tiene %d (0 a %d)", j+1, rel, t, idx, len(res.Materiales), len(res.Materiales)-1))
+			}
+			if t != "[matl_envmap]" {
+				cubiertos[idx] = true
 			}
 			if t == "[matl_change]" {
 				if v := txt(j + 3); v == "" || strings.HasPrefix(v, "[") {
-					matls = append(matls, fmt.Sprintf("línea %d (%s): [matl_change] %s -> falta el nombre de la variable en la 4ª línea", j+1, rel, tex))
+					*matls = append(*matls, fmt.Sprintf("línea %d (%s): [matl_change] %s -> falta el nombre de la variable en la 4ª línea", j+1, rel, tex))
+				} else if len(variables) > 0 && !variables[strings.ToLower(strings.Fields(v)[0])] {
+					*matls = append(*matls, fmt.Sprintf("línea %d (%s): [matl_change] usa la variable \"%s\" que no está en ningún *varlist.txt del bus", j+4, rel, v))
 				}
 			}
 			clave := fmt.Sprintf("%s#%d", t, idx)
 			if prev, ok := usados[clave]; ok && (t == "[matl]" || t == "[matl_envmap]") {
-				matls = append(matls, fmt.Sprintf("línea %d (%s): %s repetido para el material %d (ya estaba en la línea %d)", j+1, rel, t, idx, prev))
+				*matls = append(*matls, fmt.Sprintf("línea %d (%s): %s repetido para el material %d (ya estaba en la línea %d)", j+1, rel, t, idx, prev))
 			} else {
 				usados[clave] = j + 1
+			}
+		}
+		if res != nil {
+			for i, tx := range res.Materiales {
+				if strings.TrimSpace(tx) == "" && !cubiertos[i] {
+					h.SinTex = append(h.SinTex, fmt.Sprintf("línea %d (%s): el material %d no tiene textura (se verá liso; ¿es intencional?)", ini+1, rel, i))
+				}
 			}
 		}
 	}
@@ -199,15 +237,82 @@ func revisarEstructura(lineas [][]byte, aRuta func(string) string) (repetidas, b
 			for _, l := range ls {
 				s = append(s, strconv.Itoa(l))
 			}
-			repetidas = append(repetidas, fmt.Sprintf("%s   (líneas %s)", low, strings.Join(s, ", ")))
+			*repetidas = append(*repetidas, fmt.Sprintf("%s   (líneas %s)", low, strings.Join(s, ", ")))
 		}
 	}
 	// corchetes mal cerrados
 	for i, l := range lineas {
 		t := strings.TrimSpace(textoLinea(l))
 		if strings.HasPrefix(t, "[") && !strings.HasSuffix(t, "]") {
-			bloques = append(bloques, fmt.Sprintf("línea %d: etiqueta mal escrita \"%s\"", i+1, t))
+			*bloques = append(*bloques, fmt.Sprintf("línea %d: etiqueta mal escrita \"%s\"", i+1, t))
 		}
 	}
+	sort.Slice(h.Pesadas, func(i, j int) bool { return h.Pesadas[i].Tri > h.Pesadas[j].Tri })
 	return
+}
+
+var palabrasInterior = []string{"interior", "asiento", "butaca", "tablero", "cockpit", "pasamano", "volante", "cabina"}
+var palabrasExterior = []string{"exterior", "carroceria", "carrocería", "rueda", "paragolpe", "parachoque", "espejo", "faro", "parrilla"}
+
+func contieneAlguna(nombre string, ps []string) bool {
+	for _, p := range ps {
+		if strings.Contains(nombre, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// Heurística por nombre: -1 -1 -1 -1 = exterior, 0 1 2 3 = interior
+func avisoIluminacion(rel string, v []string) string {
+	nombre := strings.ToLower(filepath.Base(strings.ReplaceAll(rel, "\\", "/")))
+	int_, ext := contieneAlguna(nombre, palabrasInterior), contieneAlguna(nombre, palabrasExterior)
+	if int_ == ext {
+		return ""
+	}
+	esExt := v[0] == "-1" && v[1] == "-1" && v[2] == "-1" && v[3] == "-1"
+	esInt := v[0] == "0" && v[1] == "1" && v[2] == "2" && v[3] == "3"
+	if int_ && esExt {
+		return "el nombre parece de una pieza INTERIOR pero está cargada como exterior (-1 -1 -1 -1). ¿Es correcto?"
+	}
+	if ext && esInt {
+		return "el nombre parece de una pieza EXTERIOR pero está cargada como interior (0 1 2 3). ¿Es correcto?"
+	}
+	return ""
+}
+
+// Nombres de variables de los *varlist*.txt del bus (minúsculas). Vacío si no hay archivos.
+func cargarVariables(busDir string) map[string]bool {
+	res := map[string]bool{}
+	filepath.WalkDir(busDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if rel, e := filepath.Rel(busDir, p); e == nil && strings.Count(rel, string(os.PathSeparator)) > 3 {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		n := strings.ToLower(d.Name())
+		if !strings.HasSuffix(n, ".txt") || !strings.Contains(n, "varlist") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		for _, l := range strings.Split(strings.ReplaceAll(deANSI(b), "\r", ""), "\n") {
+			l = strings.ToLower(strings.TrimSpace(l))
+			if l == "" {
+				continue
+			}
+			if _, e := strconv.Atoi(l); e == nil {
+				continue
+			}
+			res[l] = true
+		}
+		return nil
+	})
+	return res
 }

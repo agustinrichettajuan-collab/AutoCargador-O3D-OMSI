@@ -203,7 +203,18 @@ type vertO3D struct {
 	UV   [2]float32
 }
 
+type pesoV struct {
+	V uint32
+	W float32
+}
+
+type hueso struct {
+	Nombre string
+	Pesos  []pesoV
+}
+
 type malla struct {
+	Huesos []hueso
 	Nombre string
 	V      []vertO3D
 	T      [][3]uint32
@@ -518,6 +529,7 @@ func (c *contexto) mesh(n *nodoX, mundo mat4) *malla {
 	}
 	type clave struct{ p, n int }
 	indice := map[clave]uint32{}
+	porFuente := map[int][]uint32{}
 	agregar := func(pi, ni int) uint32 {
 		k := clave{pi, ni}
 		if !c.op.Op[6] {
@@ -547,6 +559,7 @@ func (c *contexto) mesh(n *nodoX, mundo mat4) *malla {
 		idx := uint32(len(m.V))
 		m.V = append(m.V, vt)
 		indice[k] = idx
+		porFuente[pi] = append(porFuente[pi], idx)
 		return idx
 	}
 
@@ -624,6 +637,29 @@ func (c *contexto) mesh(n *nodoX, mundo mat4) *malla {
 		nt[i], ntm[i] = m.T[o], m.TM[o]
 	}
 	m.T, m.TM = nt, ntm
+	for _, h := range n.Hijos {
+		if h.Tipo != "SkinWeights" || len(h.Datos) < 2 {
+			continue
+		}
+		e := nums(h.Datos[1:])
+		if len(e) < 1 {
+			continue
+		}
+		nw := int(e[0])
+		if nw < 0 || len(e) < 1+nw*2 {
+			continue
+		}
+		hu := hueso{Nombre: h.Datos[0]}
+		for i := 0; i < nw; i++ {
+			src, w := int(e[1+i]), float32(e[1+nw+i])
+			for _, o := range porFuente[src] {
+				hu.Pesos = append(hu.Pesos, pesoV{o, w})
+			}
+		}
+		if len(hu.Pesos) > 0 {
+			m.Huesos = append(m.Huesos, hu)
+		}
+	}
 	if len(m.T) == 0 {
 		c.logf("Mesh %q: sin caras, se omite", m.Nombre)
 		return nil
@@ -638,6 +674,23 @@ func unir(ms []*malla, optMat bool) *malla {
 	for _, m := range ms {
 		base := uint32(len(r.V))
 		r.V = append(r.V, m.V...)
+		for _, hu := range m.Huesos {
+			ps := make([]pesoV, len(hu.Pesos))
+			for i, p := range hu.Pesos {
+				ps[i] = pesoV{p.V + base, p.W}
+			}
+			enc := false
+			for i := range r.Huesos {
+				if r.Huesos[i].Nombre == hu.Nombre {
+					r.Huesos[i].Pesos = append(r.Huesos[i].Pesos, ps...)
+					enc = true
+					break
+				}
+			}
+			if !enc {
+				r.Huesos = append(r.Huesos, hueso{hu.Nombre, ps})
+			}
+		}
 		mapa := make([]uint16, len(m.M))
 		for i, mt := range m.M {
 			pos := -1
@@ -721,6 +774,31 @@ func escribirO3D(m *malla) ([]byte, error) {
 		b.WriteByte(byte(len(tex)))
 		b.Write(tex)
 	}
+	if len(m.Huesos) > 0 {
+		b.WriteByte(0x54)
+		w(uint16(len(m.Huesos)))
+		for _, hu := range m.Huesos {
+			nom := deUTF(hu.Nombre)
+			if len(nom) > 255 {
+				nom = nom[:255]
+			}
+			b.WriteByte(byte(len(nom)))
+			b.Write(nom)
+			ps := hu.Pesos
+			if len(ps) > 65535 {
+				ps = ps[:65535]
+			}
+			w(uint16(len(ps)))
+			for _, p := range ps {
+				if largo {
+					w(p.V)
+				} else {
+					w(uint16(p.V))
+				}
+				w(p.W)
+			}
+		}
+	}
 	return b.Bytes(), nil
 }
 
@@ -738,6 +816,68 @@ func deUTF(s string) []byte {
 }
 
 // ---------- Interfaz de alto nivel ----------
+
+// Escribe solo si el contenido cambió (no toca la fecha del archivo si es idéntico).
+func escribirSiCambio(path string, datos []byte) (bool, error) {
+	if actual, err := os.ReadFile(path); err == nil && bytes.Equal(actual, datos) {
+		return false, nil
+	}
+	return true, os.WriteFile(path, datos, 0644)
+}
+
+// Resumen de lo que saldría de convertir el .x, sin escribir nada.
+func vistaPreviaX(x string, op opcionesNativo) (string, error) {
+	datos, err := os.ReadFile(x)
+	if err != nil {
+		return "", err
+	}
+	if !utf8.Valid(datos) {
+		rs := make([]rune, len(datos))
+		for i, c := range datos {
+			rs[i] = rune(c)
+		}
+		datos = []byte(string(rs))
+	}
+	raiz, err := leerX(datos)
+	if err != nil {
+		return "", err
+	}
+	c := &contexto{op: op, globales: map[string]matO3D{}}
+	for _, n := range raiz {
+		c.recorrer(n, ident())
+	}
+	if len(c.mallas) == 0 {
+		return "", errors.New("el .x no tiene ninguna malla con caras")
+	}
+	var b strings.Builder
+	var tv, tt int
+	texs := map[string]bool{}
+	for _, m := range c.mallas {
+		fmt.Fprintf(&b, "Objeto %-28s %7d vértices  %7d triángulos  %d material(es)", m.Nombre, len(m.V), len(m.T), len(m.M))
+		if len(m.Huesos) > 0 {
+			fmt.Fprintf(&b, "  %d hueso(s)", len(m.Huesos))
+		}
+		b.WriteString("\r\n")
+		tv += len(m.V)
+		tt += len(m.T)
+		for _, mt := range m.M {
+			if mt.Tex != "" {
+				texs[mt.Tex] = true
+			}
+		}
+	}
+	fmt.Fprintf(&b, "\r\nTotal: %d objetos, %d vértices, %d triángulos.\r\nTexturas que usa:\r\n", len(c.mallas), tv, tt)
+	var l []string
+	for t := range texs {
+		l = append(l, "   "+t)
+	}
+	sort.Strings(l)
+	if len(l) == 0 {
+		l = []string{"   (ninguna)"}
+	}
+	b.WriteString(strings.Join(l, "\r\n"))
+	return b.String(), nil
+}
 
 func convertirNativo(x, o3d string, op opcionesNativo) (string, string, error) {
 	datos, err := os.ReadFile(x)
@@ -777,13 +917,18 @@ func convertirNativo(x, o3d string, op opcionesNativo) (string, string, error) {
 				return o3d, strings.Join(c.log, "\n"), err
 			}
 			dest := base + "_" + nom + ".o3d"
-			if err := os.WriteFile(dest, bin, 0644); err != nil {
+			cambio, err := escribirSiCambio(dest, bin)
+			if err != nil {
 				return o3d, strings.Join(c.log, "\n"), err
 			}
 			if primero == "" {
 				primero = dest
 			}
-			c.logf("Escrito %s", filepath.Base(dest))
+			if cambio {
+				c.logf("Escrito %s", filepath.Base(dest))
+			} else {
+				c.logf("Sin cambios: %s", filepath.Base(dest))
+			}
 		}
 		return primero, resumenLog(c.log, op.Op[0]), nil
 	}
@@ -792,7 +937,7 @@ func convertirNativo(x, o3d string, op opcionesNativo) (string, string, error) {
 	if err != nil {
 		return o3d, strings.Join(c.log, "\n"), err
 	}
-	if err := os.WriteFile(o3d, bin, 0644); err != nil {
+	if _, err := escribirSiCambio(o3d, bin); err != nil {
 		return o3d, "", err
 	}
 	c.logf("Escrito %s: %d vértices, %d triángulos, %d materiales", filepath.Base(o3d), len(m.V), len(m.T), len(m.M))

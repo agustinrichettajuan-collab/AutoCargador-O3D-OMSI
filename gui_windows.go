@@ -124,6 +124,7 @@ const (
 	idReglas     = 111
 	idInforme    = 112
 	idActualizar = 117
+	idHerram     = 118
 	idDeshacer   = 113
 	idTex        = 110
 )
@@ -276,6 +277,7 @@ func revisarConversion(dir string) {
 				}
 			} else {
 				logf("Convertido: %s -> %s", nombre, filepath.Base(r.o3d))
+				avisarSonido()
 			}
 		default:
 			hecho = true
@@ -473,7 +475,16 @@ func texturasActivas() bool {
 }
 
 func opcionesActuales() opciones {
-	op := opciones{Tipo: tipo(), Plantillas: bloques}
+	pl := map[string]string{}
+	for k, v := range bloques {
+		pl[k] = v
+	}
+	if b, err := os.ReadFile(rutaPlantillas()); err == nil {
+		for k, v := range parsearPlantillas(deANSI(b)) {
+			pl[k] = v
+		}
+	}
+	op := opciones{Tipo: tipo(), Plantillas: pl}
 	if c, _, _ := pSendMessage.Call(hCromo, bmGetCheck, 0, 0); c == 1 {
 		op.Reglas = reglas
 	}
@@ -518,23 +529,30 @@ func cargarOpciones() {
 	if err != nil {
 		return
 	}
-	op := map[string]string{}
-	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
-		if k, v, ok := strings.Cut(l, "="); ok {
-			op[k] = v
-		}
-	}
+	aplicarOpciones(parsearOpciones(string(b)))
+}
+
+// Aplica un conjunto de opciones guardadas (también se usa para cargar perfiles)
+func aplicarOpciones(op map[string]string) {
+	sonidoActivo = op["sonido"] == "1"
 	ponerTexto(hCfg, op["cfg"])
 	ponerTexto(hDir, op["carpeta"])
 	if op["tipo"] == "interior" {
 		pSendMessage.Call(hInt, bmSetCheck, 1, 0)
 		pSendMessage.Call(hExt, bmSetCheck, 0, 0)
+	} else {
+		pSendMessage.Call(hInt, bmSetCheck, 0, 0)
+		pSendMessage.Call(hExt, bmSetCheck, 1, 0)
 	}
 	if op["reglas"] == "0" || (op["reglas"] == "" && op["cromo"] == "0") {
 		pSendMessage.Call(hCromo, bmSetCheck, 0, 0)
+	} else {
+		pSendMessage.Call(hCromo, bmSetCheck, 1, 0)
 	}
 	if op["texturas"] == "0" {
 		pSendMessage.Call(hTex, bmSetCheck, 0, 0)
+	} else {
+		pSendMessage.Call(hTex, bmSetCheck, 1, 0)
 	}
 	anclaActual = anclaFinal
 	if n, err := strconv.Atoi(op["ancla_linea"]); err == nil && n >= 0 {
@@ -580,11 +598,15 @@ func convFlag() int {
 }
 
 func guardarOpciones() {
+	os.WriteFile(rutaOpciones(), []byte(textoOpciones()), 0644)
+}
+
+func textoOpciones() string {
 	cromo, _, _ := pSendMessage.Call(hCromo, bmGetCheck, 0, 0)
 	tex, _, _ := pSendMessage.Call(hTex, bmGetCheck, 0, 0)
-	t := fmt.Sprintf("cfg=%s\ncarpeta=%s\ntipo=%s\nancla_linea=%d\nancla_ctx=%s\nreglas=%d\ntexturas=%d\nconv=%d\nconv_exe=%s\nconv_args=%s\nconv_modo=%s\nconv_inv=%d\nconv_opts=%s\n",
-		leerTexto(hCfg), leerTexto(hDir), tipo(), anclaActual.linea, strconv.Quote(anclaActual.contexto), cromo, tex, convFlag(), convExe, convArgs, convModo, b2i(convInvertir), optsComoTexto(convOpts))
-	os.WriteFile(rutaOpciones(), []byte(t), 0644)
+	t := fmt.Sprintf("cfg=%s\ncarpeta=%s\ntipo=%s\nancla_linea=%d\nancla_ctx=%s\nreglas=%d\ntexturas=%d\nconv=%d\nconv_exe=%s\nconv_args=%s\nconv_modo=%s\nconv_inv=%d\nconv_opts=%s\nsonido=%d\n",
+		leerTexto(hCfg), leerTexto(hDir), tipo(), anclaActual.linea, strconv.Quote(anclaActual.contexto), cromo, tex, convFlag(), convExe, convArgs, convModo, b2i(convInvertir), optsComoTexto(convOpts), b2i(sonidoActivo))
+	return t
 }
 
 func ponerCfg(p string) {
@@ -654,6 +676,7 @@ func revisar() {
 		mostrarAncla()
 		guardarOpciones()
 	}
+	avisarSonido()
 }
 
 func contiene(l []string, s string) bool {
@@ -969,11 +992,12 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		crearEn(hwnd, "BUTTON", "Revisar cfg...", wsTabStop, 12, 514, 226, 32, idInforme, 0)
 		crearEn(hwnd, "BUTTON", "Deshacer última carga", wsTabStop, 250, 514, 226, 32, idDeshacer, 0)
 		crearEn(hwnd, "BUTTON", "Ayuda: cómo funciona", wsTabStop, 488, 514, 220, 32, idAyudaBtn, 0)
-		hEstado = crearEn(hwnd, "STATIC", "●  Detenido", 0, 14, 554, 694, 22, 0, 0)
+		crearEn(hwnd, "BUTTON", "Herramientas: perfiles, historial, respaldos, renombrar, plantillas...", wsTabStop, 12, 552, 696, 32, idHerram, 0)
+		hEstado = crearEn(hwnd, "STATIC", "●  Detenido", 0, 14, 590, 694, 22, 0, 0)
 		pSendMessage.Call(hEstado, wmSetFont, fontNegrita, 1)
 
-		grupo("  Registro  ", 12, 580, 696, 148)
-		hLog = crearEn(hwnd, "EDIT", "", wsVScroll|esMultiline|esAutoVScroll|esReadOnly, 24, 602, 672, 116, 0, wsExClientEdge)
+		grupo("  Registro  ", 12, 614, 696, 114)
+		hLog = crearEn(hwnd, "EDIT", "", wsVScroll|esMultiline|esAutoVScroll|esReadOnly, 24, 636, 672, 82, 0, wsExClientEdge)
 		pSendMessage.Call(hLog, wmSetFont, fontMono, 1)
 		creditos := crearEn(hwnd, "STATIC", "Pensado por Riche  ·  Programado por Claude (Anthropic)  ·  "+versionMostrar(), 0x1, 12, 736, 520, 22, 0, 0)
 		pSendMessage.Call(creditos, wmSetFont, font, 1)
@@ -1018,6 +1042,8 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 			abrirConfigConversor()
 		case idConv:
 			guardarOpciones()
+		case idHerram:
+			abrirHerramientas()
 		case idActualizar:
 			buscarActualizacion()
 		case idAyudaBtn:
@@ -1076,10 +1102,18 @@ func main() {
 	cbEd := syscall.NewCallback(edProc)
 	cbCv := syscall.NewCallback(cvProc)
 	cbAy := syscall.NewCallback(ayProc)
+	cbHe := syscall.NewCallback(heProc)
+	cbPf := syscall.NewCallback(pfProc)
+	cbHi := syscall.NewCallback(hiProc)
+	cbRn := syscall.NewCallback(rnProc)
 	registrar("AutoO3DVentana", cbMain, cursor, icono)
 	registrar("SelectorLugar", cbSel, cursor, icono)
 	registrar("InformeCfg", cbInf, cursor, icono)
 	registrar("AyudaPrograma", cbAy, cursor, icono)
+	registrar("Herramientas", cbHe, cursor, icono)
+	registrar("Perfiles", cbPf, cursor, icono)
+	registrar("HistorialCargas", cbHi, cursor, icono)
+	registrar("RenombrarMalla", cbRn, cursor, icono)
 	registrar("EditorReglas", cbEd, cursor, icono)
 	registrar("ConfigConversor", cbCv, cursor, icono)
 	registrar("ConfigConversor", cbCv, cursor, icono)
@@ -1115,7 +1149,7 @@ func b2i(b bool) int {
 }
 
 func versionMostrar() string {
-	if version == "dev" {
+	if strings.HasPrefix(version, "dev") {
 		return "versión de desarrollo"
 	}
 	return version

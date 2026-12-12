@@ -164,6 +164,7 @@ var (
 )
 
 var tiposEd = []string{"", "exterior", "interior"}
+var etiquetasTipoEd = []string{"El que elegí en pantalla", "Exterior ( -1 -1 -1 -1 )", "Interior ( 0 1 2 3 )"}
 var dondeEd = []string{"lugar", "final"}
 
 func indiceDe(lista []string, v string) uintptr {
@@ -176,6 +177,14 @@ func indiceDe(lista []string, v string) uintptr {
 }
 
 func abrirEditorReglas() {
+	tiposEd = []string{"", "exterior", "interior"}
+	etiquetasTipoEd = []string{"El que elegí en pantalla", "Exterior ( -1 -1 -1 -1 )", "Interior ( 0 1 2 3 )"}
+	if b, err := os.ReadFile(rutaPlantillas()); err == nil {
+		for _, n := range nombresPlantillas(parsearPlantillas(deANSI(b))) {
+			tiposEd = append(tiposEd, n)
+			etiquetasTipoEd = append(etiquetasTipoEd, "Plantilla propia: "+n)
+		}
+	}
 	reglasEd = append([]regla(nil), reglas...)
 	selEd = -1
 	if len(reglasEd) > 0 {
@@ -263,7 +272,7 @@ func edProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		hRlTipo = crearEn(hwnd, "COMBOBOX", "", wsTabStop|wsVScroll|0x3, 276, 206, 255, 200, idRlTipo, 0) // CBS_DROPDOWNLIST
 		crearEn(hwnd, "STATIC", "Dónde se escribe", 0, 556, 186, 250, 20, 0, 0)
 		hRlDonde = crearEn(hwnd, "COMBOBOX", "", wsTabStop|wsVScroll|0x3, 556, 206, 255, 200, idRlDonde, 0)
-		for _, t := range []string{"El que elegí en pantalla", "Exterior ( -1 -1 -1 -1 )", "Interior ( 0 1 2 3 )"} {
+		for _, t := range etiquetasTipoEd {
 			pSendMessage.Call(hRlTipo, 0x143, 0, uintptr(unsafe.Pointer(u16(t)))) // CB_ADDSTRING
 		}
 		for _, t := range []string{"Debajo del lugar elegido", "Al final del cfg"} {
@@ -343,6 +352,7 @@ const (
 	idCvOp0    = 340 // 340..347
 	idCvModoIn = 350
 	idCvInv    = 351
+	idCvPrev   = 352
 )
 
 var (
@@ -463,6 +473,7 @@ func cvProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		hCvArgs = crearEn(hwnd, "EDIT", convArgs, wsTabStop|esAutoHScroll, 12, 492, 770, 26, idCvArgs, wsExClientEdge)
 		crearEn(hwnd, "STATIC", "Usá \"Probar\" con un .x tuyo: se crea el .o3d al lado y se muestra el resumen (vértices, triángulos, materiales).", 0, 12, 528, 770, 40, 0, 0)
 		crearEn(hwnd, "BUTTON", "Probar con un .x...", wsTabStop, 12, 580, 200, 34, idCvProbar, 0)
+		crearEn(hwnd, "BUTTON", "Vista previa de un .x (no escribe nada)...", wsTabStop, 224, 580, 290, 34, idCvPrev, 0)
 		crearEn(hwnd, "BUTTON", "Guardar y cerrar", wsTabStop, 500, 640, 150, 34, idCvGuarda, 0)
 		crearEn(hwnd, "BUTTON", "Cancelar", wsTabStop, 660, 640, 122, 34, idCvCancel, 0)
 		return 0
@@ -480,6 +491,19 @@ func cvProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 			}
 		case idCvProbar:
 			cvProbar(hwnd)
+		case idCvPrev:
+			_, _, _, opts := cvLeerUI()
+			if x := elegirUno(hwnd, "Elegí un .x para ver qué trae", "Archivos DirectX (*.x)\x00*.x\x00Todos\x00*.*\x00"); x != "" {
+				c, _, _ := pSendMessage.Call(hCvInv, bmGetCheck, 0, 0)
+				txt, err := vistaPreviaX(x, opcionesNativo{Op: opts, Invertir: c == 1})
+				if err != nil {
+					txt = "No se pudo leer: " + err.Error()
+				}
+				if len(txt) > 3000 {
+					txt = txt[:3000] + "\r\n..."
+				}
+				pMessageBox.Call(hwnd, uintptr(unsafe.Pointer(u16(txt))), uintptr(unsafe.Pointer(u16("Vista previa del .x"))), 0x40)
+			}
 		case idCvGuarda:
 			exe, args, modo, opts := cvLeerUI()
 			convExe, convModo, convOpts = exe, modo, opts

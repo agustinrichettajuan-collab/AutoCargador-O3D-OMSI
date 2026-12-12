@@ -843,6 +843,29 @@ func generarInforme(cfg, dirVigilada string) (string, []faltante, error) {
 	}
 	sort.Strings(raros)
 	sort.Strings(sinUso)
+	// peso estimado de las texturas en memoria de video
+	type pt struct {
+		n string
+		b int64
+	}
+	var pts []pt
+	var totalTex int64
+	for _, k := range orden {
+		if actual, ok := texturaPresente(tex[k].Nombre, texDir, globalTex); ok {
+			if by := bytesVideo(actual); by > 0 {
+				pts = append(pts, pt{tex[k].Nombre, by})
+				totalTex += by
+			}
+		}
+	}
+	sort.Slice(pts, func(i, j int) bool { return pts[i].b > pts[j].b })
+	pesoTex := []string{fmt.Sprintf("Memoria de video estimada de todas las texturas usadas: %.0f MB (con mipmaps, sin comprimir; los .dds pesan menos)", float64(totalTex)/1048576)}
+	for i, p := range pts {
+		if i >= 8 {
+			break
+		}
+		pesoTex = append(pesoTex, fmt.Sprintf("%s: %.1f MB", p.n, float64(p.b)/1048576))
+	}
 	hz := revisarEstructura(lineas, aRuta, cargarVariables(busDir))
 	repetidas, bloquesMal, matlMal, archMal := hz.Repetidas, hz.Bloques, hz.Matls, hz.Archivos
 	sort.Strings(repetidas)
@@ -879,6 +902,7 @@ func generarInforme(cfg, dirVigilada string) (string, []faltante, error) {
 	sec("11) POSIBLE ERROR DE EXTERIOR / INTERIOR (según el nombre de la malla)", hz.Ilum, "Todo bien: no hay nombres que contradigan el tipo de bloque.")
 	sec("12) MATERIALES SIN TEXTURA", hz.SinTex, "Todo bien: todos los materiales tienen textura o un [matl] que la pone.")
 	sec("13) PESO DE LAS MALLAS (las más pesadas, desde 15.000 triángulos)", pesadas, "")
+	sec("14) PESO ESTIMADO DE LAS TEXTURAS", pesoTex, "")
 	return b.String(), faltan, nil
 }
 

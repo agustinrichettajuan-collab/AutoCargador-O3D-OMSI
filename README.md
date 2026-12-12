@@ -16,6 +16,8 @@ Bajá el último `AutoCargador_O3D_OMSI.exe` desde la sección **Releases** de e
 - "Revisar cfg": mallas rotas o repetidas, bloques mal armados, `[matl]`/`[matl_change]`/`[matl_item]`/`[matl_nightmap]` con errores, texturas faltantes o con medidas malas, `.o3d` dañados, texturas sin usar, posibles errores de exterior/interior, materiales sin textura, variables de `[matl_change]` inexistentes y peso de las mallas. El informe se puede guardar en `.txt`.
 - Deshacer última carga, historial de cargas (deshacer cualquiera) y copias de seguridad del cfg.
 - Herramientas: perfiles por colectivo, renombrar mallas (cfg y archivo), respaldos en .zip, plantillas propias de bloques y aviso sonoro.
+- Comparar dos `.o3d` (con un chequeo de si las caras están al revés), buscar en el cfg, ajustar texturas a potencia de 2 y convertir imágenes a BMP/PNG.
+- Botones planos modernos y registro guardado en archivo.
 - El conversor también convierte huesos (SkinWeights) y tiene vista previa del `.x`.
 
 Dentro del programa, el botón **Ayuda** explica todo con más detalle.

@@ -18,7 +18,7 @@ import (
 
 // Valores por defecto para compilaciones hechas a mano; GitHub Actions los pisa con -X.
 var (
-	version = "v1.0.3"
+	version = "v1.0.4"
 	repo    = "agustinrichettajuan-collab/AutoCargador-O3D-OMSI"
 )
 

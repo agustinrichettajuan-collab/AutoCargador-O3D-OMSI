@@ -271,3 +271,87 @@ func parsearOpciones(txt string) map[string]string {
 	}
 	return op
 }
+
+// ---------- comparar dos .o3d ----------
+func compararO3D(a, b string) (string, error) {
+	ra, oka, err := leerResumenO3D(a)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", filepath.Base(a), err)
+	}
+	rb, okb, err := leerResumenO3D(b)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", filepath.Base(b), err)
+	}
+	if !oka || !okb {
+		return "", errors.New("solo se pueden comparar .o3d de OMSI 2 (versión 7) sin encriptar")
+	}
+	var s strings.Builder
+	dif := 0
+	fila := func(nombre, x, y string) {
+		marca := "   "
+		if x != y {
+			marca = " ≠ "
+			dif++
+		}
+		fmt.Fprintf(&s, "%-34s %-26s%s%s\r\n", nombre, x, marca, y)
+	}
+	fmt.Fprintf(&s, "A: %s\r\nB: %s\r\n\r\n", a, b)
+	fmt.Fprintf(&s, "%-34s %-26s   %s\r\n", "", "A", "B")
+	fila("Vértices", fmt.Sprint(ra.Vertices), fmt.Sprint(rb.Vertices))
+	fila("Triángulos", fmt.Sprint(ra.Triangulos), fmt.Sprint(rb.Triangulos))
+	fila("Materiales", fmt.Sprint(len(ra.Mats)), fmt.Sprint(len(rb.Mats)))
+	for k, e := range []string{"X", "Y", "Z"} {
+		fila("Tamaño en "+e, fmt.Sprintf("%.3f  (%.3f a %.3f)", ra.Max[k]-ra.Min[k], ra.Min[k], ra.Max[k]), fmt.Sprintf("%.3f  (%.3f a %.3f)", rb.Max[k]-rb.Min[k], rb.Min[k], rb.Max[k]))
+	}
+	fila("Caras coherentes con las normales", fmt.Sprintf("%.0f %%", ra.CarasOK*100), fmt.Sprintf("%.0f %%", rb.CarasOK*100))
+	n := len(ra.Mats)
+	if len(rb.Mats) > n {
+		n = len(rb.Mats)
+	}
+	for i := 0; i < n; i++ {
+		desc := func(r resumenO3D) string {
+			if i >= len(r.Mats) {
+				return "(no existe)"
+			}
+			m := r.Mats[i]
+			return fmt.Sprintf("%s | dif %.2f %.2f %.2f %.2f | esp %.2f %.2f %.2f | emi %.2f %.2f %.2f | pot %.1f | %d tri", m.Tex, m.Dif[0], m.Dif[1], m.Dif[2], m.Dif[3], m.Esp[0], m.Esp[1], m.Esp[2], m.Emi[0], m.Emi[1], m.Emi[2], m.Pot, r.TrisPorMat[i])
+		}
+		x, y := desc(ra), desc(rb)
+		marca := "   "
+		if x != y {
+			marca = " ≠ "
+			dif++
+		}
+		fmt.Fprintf(&s, "\r\nMaterial %d%s\r\n   A: %s\r\n   B: %s\r\n", i, marca, x, y)
+	}
+	if dif == 0 {
+		s.WriteString("\r\nLos dos .o3d son equivalentes en todo lo que se compara.\r\n")
+	} else {
+		fmt.Fprintf(&s, "\r\nHay %d diferencia(s) (marcadas con ≠).\r\n", dif)
+	}
+	s.WriteString("\r\nNota: \"Caras coherentes\" cerca de 100 %% = el sentido de las caras coincide con las normales; cerca de 0 %% = el modelo está con las caras al revés.\r\n")
+	return s.String(), nil
+}
+
+// ---------- buscar en el cfg ----------
+func buscarEnCfg(cfg, texto string) ([]string, error) {
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		return nil, err
+	}
+	texto = strings.ToLower(strings.TrimSpace(texto))
+	if texto == "" {
+		return nil, errors.New("escribí qué buscar")
+	}
+	var res []string
+	for i, l := range partirLineas(raw) {
+		t := strings.TrimSpace(textoLinea(l))
+		if strings.Contains(strings.ToLower(t), texto) {
+			res = append(res, fmt.Sprintf("línea %d:  %s", i+1, t))
+			if len(res) >= 1000 {
+				break
+			}
+		}
+	}
+	return res, nil
+}

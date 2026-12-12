@@ -12,6 +12,7 @@ Carga mallas `.o3d` en el `model.cfg` de un colectivo de OMSI 2.
 - `ayuda_texto.go` y `ayuda_windows.go` Texto y ventana del botón "Ayuda: cómo funciona".
 - `revision.go`, `herramientas.go`, `actualizar.go`  Revisión del cfg, herramientas (renombrar, respaldos, historial, plantillas, perfiles) y actualizaciones. Sin dependencias de Windows.
 - `herramientas_windows.go`, `actualizar_windows.go`  Ventanas de esas funciones.
+- `imagen.go`, `estilo_windows.go`  Herramientas de texturas y dibujo de los botones planos.
 - `xconv_nativo.go`     Conversor .x -> .o3d integrado (lector de .x texto + escritor .o3d v7). Sin dependencias de Windows.
 - `xconv_nativo_test.go` Prueba del conversor integrado (`go test .`).
 - `app.rc`, `app.manifest`, `app.ico`, `rsrc_windows_amd64.syso`  Ícono y manifiesto (estilo moderno + DPI).

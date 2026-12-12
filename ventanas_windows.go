@@ -116,6 +116,8 @@ func infProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		hInfTxt = crearEn(hwnd, "EDIT", "", wsVScroll|esMultiline|esAutoVScroll|esReadOnly, 12, 12, 940, 600, 0, wsExClientEdge)
 		pSendMessage.Call(hInfTxt, wmSetFont, fontMono, 1)
@@ -260,6 +262,8 @@ func edProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Si el nombre del .o3d contiene alguna palabra clave, se le agrega el texto extra. Gana la primera regla activa que coincida.", 0, 12, 10, 810, 22, 0, 0)
 		hRlLista = crearEn(hwnd, "LISTBOX", "", wsTabStop|wsVScroll|lbsNotify|lbsNoIntegral, 12, 44, 250, 490, idRlLista, wsExClientEdge)
@@ -437,6 +441,8 @@ func cvProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Cuando aparezca un .x nuevo en la carpeta vigilada (modo automático), se convierte a .o3d con el mismo nombre y en la misma carpeta. Después el .o3d se carga en el cfg como siempre.", 0, 12, 12, 770, 44, 0, 0)
 		hCvModoIn = crearEn(hwnd, "BUTTON", "Conversor integrado (recomendado): no necesita ningún otro programa. Lee .x en formato texto", wsTabStop|wsGroup|bsAutoRadio, 12, 62, 770, 24, idCvModoIn, 0)

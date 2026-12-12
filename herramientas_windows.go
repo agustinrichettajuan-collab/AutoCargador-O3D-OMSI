@@ -38,6 +38,13 @@ const (
 	idRnArchivo = 433
 	idRnHacer   = 434
 	idRnCerrar  = 435
+	idHeComp    = 440
+	idHeTexAj   = 441
+	idHeTexCv   = 442
+	idHeBuscar  = 443
+	idBsTexto   = 444
+	idBsBuscar  = 445
+	idBsCerrar  = 446
 )
 
 func dirExe() string {
@@ -82,7 +89,7 @@ func preguntar(hwnd uintptr, titulo, texto string) bool {
 var hHeSonido uintptr
 
 func abrirHerramientas() {
-	abrirPopup("Herramientas", "Herramientas", 560, 500)
+	abrirPopup("Herramientas", "Herramientas", 570, 640)
 }
 
 func heProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
@@ -92,19 +99,33 @@ func heProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
-		crearEn(hwnd, "STATIC", "Cada herramienta abre su propia ventana. Todas usan el cfg que está elegido en la ventana principal.", 0, 12, 10, 520, 40, 0, 0)
-		crearEn(hwnd, "BUTTON", "Perfiles de colectivo (guardar y cambiar de bus)...", wsTabStop, 12, 56, 520, 36, idHePerf, 0)
-		crearEn(hwnd, "BUTTON", "Historial de cargas (deshacer cualquiera)...", wsTabStop, 12, 98, 520, 36, idHeHist, 0)
-		crearEn(hwnd, "BUTTON", "Renombrar una malla y actualizar el cfg...", wsTabStop, 12, 140, 520, 36, idHeRen, 0)
-		crearEn(hwnd, "BUTTON", "Crear respaldo de la carpeta del cfg (model)", wsTabStop, 12, 182, 520, 36, idHeResp, 0)
-		crearEn(hwnd, "BUTTON", "Restaurar un respaldo...", wsTabStop, 12, 224, 520, 36, idHeRestau, 0)
-		crearEn(hwnd, "BUTTON", "Plantillas propias de bloques (abre el Bloc de notas)...", wsTabStop, 12, 266, 520, 36, idHePlant, 0)
-		hHeSonido = crearEn(hwnd, "BUTTON", "Avisar con un sonido cuando se carga o convierte algo (modo automático)", wsTabStop|bsAutoCheckbox, 12, 316, 520, 26, idHeSonido, 0)
+		crearEn(hwnd, "STATIC", "Cada herramienta abre su propia ventana. Todas usan el cfg que está elegido en la ventana principal.", 0, 14, 10, 530, 36, 0, 0)
+		filas := []struct {
+			txt string
+			id  uintptr
+		}{
+			{"Perfiles de colectivo: guardar y cambiar de bus", idHePerf},
+			{"Historial de cargas: deshacer cualquiera", idHeHist},
+			{"Renombrar una malla (cfg y archivo)", idHeRen},
+			{"Buscar texto en el cfg", idHeBuscar},
+			{"Comparar dos .o3d (por ejemplo el de OmsiXConv contra el mío)", idHeComp},
+			{"Texturas: ajustar a potencia de 2 las de medidas malas", idHeTexAj},
+			{"Texturas: convertir una imagen a BMP o PNG", idHeTexCv},
+			{"Crear respaldo de la carpeta del cfg (model)", idHeResp},
+			{"Restaurar un respaldo", idHeRestau},
+			{"Plantillas propias de bloques (abre el Bloc de notas)", idHePlant},
+		}
+		for k, f := range filas {
+			crearEn(hwnd, "BUTTON", f.txt, wsTabStop, 14, uintptr(52+k*42), 530, 36, f.id, 0)
+		}
+		hHeSonido = crearEn(hwnd, "BUTTON", "Avisar con un sonido cuando se carga o convierte algo (modo automático)", wsTabStop|bsAutoCheckbox, 14, 478, 530, 26, idHeSonido, 0)
 		if sonidoActivo {
 			pSendMessage.Call(hHeSonido, bmSetCheck, 1, 0)
 		}
-		crearEn(hwnd, "BUTTON", "Cerrar", wsTabStop, 412, 414, 120, 34, idHeCerrar, 0)
+		crearEn(hwnd, "BUTTON", "Cerrar", wsTabStop, 424, 520, 120, 36, idHeCerrar, 0)
 		return 0
 	case wmCommand:
 		switch wParam & 0xFFFF {
@@ -149,6 +170,64 @@ func heProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 					logf("Respaldo restaurado: %d archivo(s).", n)
 					info(hwnd, "Restaurar respaldo", fmt.Sprintf("Listo: se restauraron %d archivo(s).", n), 0x40)
 				}
+			}
+		case idHeBuscar:
+			if _, ok := cfgValido(); ok {
+				cerrarPopup(hwnd)
+				abrirBuscar()
+			}
+		case idHeComp:
+			a := elegirUno(hwnd, "Elegí el primer .o3d (A)", "Mallas (*.o3d)\x00*.o3d\x00Todos\x00*.*\x00")
+			if a == "" {
+				break
+			}
+			b := elegirUno(hwnd, "Elegí el segundo .o3d (B)", "Mallas (*.o3d)\x00*.o3d\x00Todos\x00*.*\x00")
+			if b == "" {
+				break
+			}
+			txt, err := compararO3D(a, b)
+			if err != nil {
+				info(hwnd, "Comparar .o3d", "No se pudo comparar: "+err.Error(), 0x30)
+				break
+			}
+			cerrarPopup(hwnd)
+			abrirTexto("Comparación de .o3d", txt)
+		case idHeTexAj:
+			if cfg, ok := cfgValido(); ok {
+				_, texDir, _, _ := rutasTexturas(cfg)
+				if !preguntar(hwnd, "Ajustar texturas", "Se van a revisar las texturas de:\n"+texDir+"\n\ny las que no tengan medidas en potencia de 2 (256, 512, 1024...) se van a redimensionar.\nEl original se guarda como .orig.\nSolo funciona con .bmp, .png y .jpg (no .tga ni .dds).\n\n¿Seguir?") {
+					break
+				}
+				res := ajustarTexturasMalas(texDir)
+				txt := "No había texturas con medidas malas (o son .tga/.dds)."
+				if len(res) > 0 {
+					txt = strings.Join(res, "\r\n")
+				}
+				logf("Texturas ajustadas: %d", len(res))
+				cerrarPopup(hwnd)
+				abrirTexto("Texturas ajustadas", txt)
+			}
+		case idHeTexCv:
+			p := elegirUno(hwnd, "Elegí la imagen a convertir", "Imágenes (*.png;*.jpg;*.jpeg;*.bmp)\x00*.png;*.jpg;*.jpeg;*.bmp\x00Todos\x00*.*\x00")
+			if p == "" {
+				break
+			}
+			r, _, _ := pMessageBox.Call(hwnd, uintptr(unsafe.Pointer(u16("¿A qué formato la convierto?\n\nSí = BMP\nNo = PNG"))), uintptr(unsafe.Pointer(u16("Convertir imagen"))), 0x3|0x20)
+			ext := ""
+			switch r {
+			case 6:
+				ext = ".bmp"
+			case 7:
+				ext = ".png"
+			}
+			if ext == "" {
+				break
+			}
+			if dst, err := convertirImagen(p, ext); err != nil {
+				info(hwnd, "Convertir imagen", "No se pudo convertir: "+err.Error(), 0x30)
+			} else {
+				logf("Imagen convertida: %s", dst)
+				info(hwnd, "Convertir imagen", "Se creó:\n"+dst, 0x40)
 			}
 		case idHePlant:
 			if _, err := os.Stat(rutaPlantillas()); err != nil {
@@ -200,6 +279,8 @@ func pfProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Un perfil guarda el cfg, la carpeta, el lugar de escritura, el tipo y las opciones. Guardá uno por cada colectivo y cambiá entre ellos.", 0, 12, 10, 520, 44, 0, 0)
 		hPfLista = crearEn(hwnd, "LISTBOX", "", wsTabStop|wsVScroll|lbsNotify|lbsNoIntegral, 12, 60, 520, 250, idPfLista, wsExClientEdge)
@@ -284,6 +365,8 @@ func hiProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Cargas hechas desde que abriste el programa (la más nueva arriba). Podés deshacer la que elijas y todas las que vinieron después.", 0, 12, 10, 600, 44, 0, 0)
 		hHiLista = crearEn(hwnd, "LISTBOX", "", wsTabStop|wsVScroll|lbsNotify|lbsNoIntegral, 12, 60, 600, 290, idHiLista, wsExClientEdge)
@@ -352,6 +435,8 @@ func rnProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Cambia el nombre de una malla en el cfg (en todos los lugares donde aparece) y, si querés, también el archivo .o3d.", 0, 12, 10, 600, 40, 0, 0)
 		crearEn(hwnd, "STATIC", "Malla actual (como está escrita en el cfg, por ejemplo Ottaviano\\Colectivo.o3d):", 0, 12, 56, 600, 20, 0, 0)
@@ -395,6 +480,60 @@ func rnProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 			info(hwnd, "Renombrar", fmt.Sprintf("Listo: se cambió en %d lugar(es) del cfg.\nSe puede deshacer desde \"Deshacer última carga\".", n), 0x40)
 			cerrarPopup(hwnd)
 		case idRnCerrar, 2:
+			cerrarPopup(hwnd)
+		}
+		return 0
+	case 0x138, 0x135:
+		pSetBkColor.Call(wParam, colorBlanco)
+		return brochaBlanca
+	case wmClose:
+		cerrarPopup(hwnd)
+		return 0
+	}
+	r, _, _ := pDefWindowProc.Call(hwnd, msg, wParam, lParam)
+	return r
+}
+
+// ---------- buscar en el cfg ----------
+var hBsTexto, hBsRes uintptr
+
+func abrirBuscar() { abrirPopup("BuscarCfg", "Buscar en el cfg", 760, 600) }
+
+func bsBuscar() {
+	cfg := leerTexto(hCfg)
+	res, err := buscarEnCfg(cfg, leerTexto(hBsTexto))
+	switch {
+	case err != nil:
+		ponerTexto(hBsRes, err.Error())
+	case len(res) == 0:
+		ponerTexto(hBsRes, "No se encontró.")
+	default:
+		ponerTexto(hBsRes, fmt.Sprintf("%d resultado(s):\r\n\r\n%s", len(res), strings.Join(res, "\r\n")))
+	}
+}
+
+func bsProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
+	defer func() {
+		if r := recover(); r != nil {
+			logf("Error interno: %v", r)
+		}
+	}()
+	switch msg {
+	case 0x2B:
+		return dibujarBoton(lParam)
+	case wmCreate:
+		crearEn(hwnd, "STATIC", "Texto a buscar (ruta, nombre de textura, etiqueta...):", 0, 12, 10, 600, 20, 0, 0)
+		hBsTexto = crearEn(hwnd, "EDIT", "", wsTabStop|esAutoHScroll, 12, 32, 600, 26, idBsTexto, wsExClientEdge)
+		crearEn(hwnd, "BUTTON", "Buscar", wsTabStop, 622, 31, 110, 28, idBsBuscar, 0)
+		hBsRes = crearEn(hwnd, "EDIT", "", wsVScroll|esMultiline|esAutoVScroll|esReadOnly, 12, 72, 720, 440, 0, wsExClientEdge)
+		pSendMessage.Call(hBsRes, wmSetFont, fontMono, 1)
+		crearEn(hwnd, "BUTTON", "Cerrar", wsTabStop, 612, 524, 120, 34, idBsCerrar, 0)
+		return 0
+	case wmCommand:
+		switch wParam & 0xFFFF {
+		case idBsBuscar:
+			bsBuscar()
+		case idBsCerrar, 2:
 			cerrarPopup(hwnd)
 		}
 		return 0

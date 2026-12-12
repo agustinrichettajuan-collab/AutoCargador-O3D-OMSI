@@ -434,6 +434,9 @@ func ponerEstado(vigilando bool, texto string) {
 }
 
 func crearEn(padre uintptr, clase, texto string, estilo, x, y, w, h, id, ex uintptr) uintptr {
+	if clase == "BUTTON" && estilo&0xF == 0 {
+		estilo |= 0xB // BS_OWNERDRAW: botones planos dibujados por el programa
+	}
 	hw, _, _ := pCreateWindowEx.Call(ex, uintptr(unsafe.Pointer(u16(clase))), uintptr(unsafe.Pointer(u16(texto))),
 		wsChild|wsVisible|estilo, sc(x), sc(y), sc(w), sc(h), padre, id, 0, 0)
 	pSendMessage.Call(hw, wmSetFont, font, 1)
@@ -455,6 +458,10 @@ func mensaje(texto string) {
 
 func logGUI(format string, a ...interface{}) {
 	linea := time.Now().Format("15:04:05") + "  " + fmt.Sprintf(format, a...) + "\r\n"
+	if f, err := os.OpenFile(rutaBaseExe()+"_registro.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); err == nil {
+		f.WriteString(time.Now().Format("2006-01-02 ") + linea)
+		f.Close()
+	}
 	n, _, _ := pSendMessage.Call(hLog, wmGetTextLength, 0, 0)
 	pSendMessage.Call(hLog, emSetSel, n, n)
 	pSendMessage.Call(hLog, emReplaceSel, 0, uintptr(unsafe.Pointer(u16(linea))))
@@ -876,6 +883,8 @@ func selProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		crearEn(hwnd, "STATIC", "Buscar:", 0, 12, 14, 60, 20, 0, 0)
 		hBuscar = crearEn(hwnd, "EDIT", "", wsTabStop|esAutoHScroll, 72, 11, 380, 24, idBuscar, wsExClientEdge)
@@ -955,6 +964,8 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) (res uintptr) {
 		}
 	}()
 	switch msg {
+	case 0x2B: // WM_DRAWITEM
+		return dibujarBoton(lParam)
 	case wmCreate:
 		hMain = hwnd
 		grupo := func(t string, x, y, w, h uintptr) { crearEn(hwnd, "BUTTON", t, 0x7, x, y, w, h, 0, 0) } // BS_GROUPBOX
@@ -1106,6 +1117,7 @@ func main() {
 	cbPf := syscall.NewCallback(pfProc)
 	cbHi := syscall.NewCallback(hiProc)
 	cbRn := syscall.NewCallback(rnProc)
+	cbBs := syscall.NewCallback(bsProc)
 	registrar("AutoO3DVentana", cbMain, cursor, icono)
 	registrar("SelectorLugar", cbSel, cursor, icono)
 	registrar("InformeCfg", cbInf, cursor, icono)
@@ -1114,6 +1126,7 @@ func main() {
 	registrar("Perfiles", cbPf, cursor, icono)
 	registrar("HistorialCargas", cbHi, cursor, icono)
 	registrar("RenombrarMalla", cbRn, cursor, icono)
+	registrar("BuscarCfg", cbBs, cursor, icono)
 	registrar("EditorReglas", cbEd, cursor, icono)
 	registrar("ConfigConversor", cbCv, cursor, icono)
 	registrar("ConfigConversor", cbCv, cursor, icono)

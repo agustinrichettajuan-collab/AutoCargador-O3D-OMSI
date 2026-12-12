@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,8 +15,13 @@ import (
 )
 
 type resumenO3D struct {
+	Vertices   int
 	Triangulos int
 	Materiales []string // textura de cada material (puede ser "")
+	Mats       []matO3D
+	Min, Max   [3]float32
+	CarasOK    float64 // fracción de triángulos cuyo sentido coincide con las normales de los vértices
+	TrisPorMat []int
 }
 
 // Solo entiende la versión 7 (OMSI 2). ok=false si no puede leerlo.
@@ -34,40 +40,134 @@ func leerResumenO3D(path string) (r resumenO3D, ok bool, err error) {
 	if binary.LittleEndian.Uint32(b[4:8]) != 0xFFFFFFFF {
 		return r, false, nil // encriptado
 	}
+	le := binary.LittleEndian
+	f32 := func(o int) float32 { return math.Float32frombits(le.Uint32(b[o:])) }
 	p := 8
 	corto := func() error { return fmt.Errorf("el .o3d está cortado o dañado") }
 	if b[p] != 0x17 || p+5 > len(b) {
 		return r, false, corto()
 	}
-	nv := int(binary.LittleEndian.Uint32(b[p+1:]))
-	p += 5 + nv*32
+	nv := int(le.Uint32(b[p+1:]))
+	p += 5
+	if nv < 0 || p+nv*32 > len(b) {
+		return r, false, corto()
+	}
+	vini := p
+	r.Vertices = nv
+	for i := 0; i < nv; i++ {
+		for k := 0; k < 3; k++ {
+			v := f32(vini + i*32 + 4*k)
+			if i == 0 || v < r.Min[k] {
+				r.Min[k] = v
+			}
+			if i == 0 || v > r.Max[k] {
+				r.Max[k] = v
+			}
+		}
+	}
+	p += nv * 32
 	if p+5 > len(b) || b[p] != 0x49 {
 		return r, false, corto()
 	}
-	nt := int(binary.LittleEndian.Uint32(b[p+1:]))
+	nt := int(le.Uint32(b[p+1:]))
 	tam := 8
 	if largo {
 		tam = 14
 	}
-	p += 5 + nt*tam
+	p += 5
+	if nt < 0 || p+nt*tam > len(b) {
+		return r, false, corto()
+	}
+	tini := p
+	r.Triangulos = nt
+	p += nt * tam
 	if p+3 > len(b) || b[p] != 0x26 {
 		return r, false, corto()
 	}
-	nm := int(binary.LittleEndian.Uint16(b[p+1:]))
+	nm := int(le.Uint16(b[p+1:]))
 	p += 3
-	r.Triangulos = nt
 	for i := 0; i < nm; i++ {
-		p += 44
-		if p >= len(b) {
+		if p+45 > len(b) {
 			return r, false, corto()
 		}
+		var m matO3D
+		for k := 0; k < 4; k++ {
+			m.Dif[k] = f32(p + 4*k)
+		}
+		for k := 0; k < 3; k++ {
+			m.Esp[k] = f32(p + 16 + 4*k)
+			m.Emi[k] = f32(p + 28 + 4*k)
+		}
+		m.Pot = f32(p + 40)
+		p += 44
 		l := int(b[p])
 		if p+1+l > len(b) {
 			return r, false, corto()
 		}
-		r.Materiales = append(r.Materiales, deANSI(b[p+1:p+1+l]))
+		m.Tex = deANSI(b[p+1 : p+1+l])
+		r.Mats = append(r.Mats, m)
+		r.Materiales = append(r.Materiales, m.Tex)
 		p += 1 + l
 	}
+	// coherencia entre el sentido de las caras y las normales
+	r.TrisPorMat = make([]int, nm)
+	ok2, total := 0, 0
+	idx := func(o int) int {
+		if largo {
+			return int(le.Uint32(b[o:]))
+		}
+		return int(le.Uint16(b[o:]))
+	}
+	paso := 1
+	if nt > 200000 {
+		paso = nt / 200000
+	}
+	for i := 0; i < nt; i++ {
+		o := tini + i*tam
+		var mat int
+		if largo {
+			mat = int(le.Uint16(b[o+12:]))
+		} else {
+			mat = int(le.Uint16(b[o+6:]))
+		}
+		if mat >= 0 && mat < nm {
+			r.TrisPorMat[mat]++
+		}
+		if i%paso != 0 {
+			continue
+		}
+		var ia, ib, ic int
+		if largo {
+			ia, ib, ic = idx(o), idx(o+4), idx(o+8)
+		} else {
+			ia, ib, ic = idx(o), idx(o+2), idx(o+4)
+		}
+		if ia >= nv || ib >= nv || ic >= nv {
+			continue
+		}
+		pos := func(i int) [3]float64 {
+			q := vini + i*32
+			return [3]float64{float64(f32(q)), float64(f32(q + 4)), float64(f32(q + 8))}
+		}
+		A, B, C := pos(ia), pos(ib), pos(ic)
+		u := [3]float64{B[0] - A[0], B[1] - A[1], B[2] - A[2]}
+		v := [3]float64{C[0] - A[0], C[1] - A[1], C[2] - A[2]}
+		cx := [3]float64{u[1]*v[2] - u[2]*v[1], u[2]*v[0] - u[0]*v[2], u[0]*v[1] - u[1]*v[0]}
+		q := vini + ia*32 + 12
+		na := [3]float64{float64(f32(q)), float64(f32(q + 4)), float64(f32(q + 8))}
+		d := -(cx[0]*na[0] + cx[1]*na[1] + cx[2]*na[2]) // DirectX: sentido horario hacia afuera
+		if d == 0 {
+			continue
+		}
+		total++
+		if d > 0 {
+			ok2++
+		}
+	}
+	if total > 0 {
+		r.CarasOK = float64(ok2) / float64(total)
+	}
+	r.Triangulos = nt
 	return r, true, nil
 }
 

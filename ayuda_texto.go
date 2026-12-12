@@ -57,6 +57,7 @@ QUÉ REVISA "REVISAR CFG"
 12) Materiales del .o3d sin textura y sin [matl] que se la ponga.
 13) Peso de las mallas: total de triángulos y las más pesadas.
 Además, en el punto 7 se comprueba que la variable de [matl_change] exista en los archivos *varlist*.txt del bus.
+14) Peso estimado de las texturas en memoria de video y las más pesadas.
 El botón "Guardar informe (.txt)" deja el informe como archivo junto al programa.
 (La revisión de materiales funciona con .o3d de OMSI 2 sin encriptar.)
 
@@ -75,11 +76,19 @@ HERRAMIENTAS (botón "Herramientas...")
 - Renombrar una malla: cambia el nombre en el cfg (en todos los lugares donde está) y, si querés, también el archivo .o3d. Se puede deshacer.
 - Respaldo: crea un .zip de la carpeta del cfg (model) en la carpeta "Respaldos" junto al programa, y permite restaurarlo. Ojo: no incluye las texturas.
 - Plantillas propias: abre un archivo de texto donde definís tus propios tipos de bloque (por ejemplo "Vidrio") con {ruta} y {extra}. Después, en "Editar reglas", elegís la plantilla en "Tipo de bloque".
+- Buscar en el cfg: lista todas las líneas que contienen un texto, con su número de línea.
+- Comparar dos .o3d: muestra lado a lado vértices, triángulos, tamaño, materiales y texturas, y qué porcentaje de las caras coincide con las normales (cerca de 100 % = bien; cerca de 0 % = el modelo está al revés). Sirve para comparar el .o3d de este programa con el de OmsiXConv.
+- Texturas: ajustar a potencia de 2 las de medidas malas (guarda el original como .orig; solo .bmp, .png y .jpg) y convertir una imagen a BMP o PNG.
 - Sonido: un aviso cuando en modo automático se carga o convierte algo.
 
 
 ACTUALIZACIONES
 - "Buscar actualizaciones" (abajo a la derecha) consulta GitHub; si hay una versión nueva la descarga y reemplaza el programa. Después cerrá y volvé a abrirlo. Solo funciona en las copias descargadas de GitHub Releases.
+
+
+ASPECTO
+- Los botones son planos; los principales (Automático, Manual, Usar, Guardar...) se ven en azul.
+- Todo lo que aparece en el registro también se guarda en <nombre>_registro.txt junto al programa.
 
 
 ARCHIVOS QUE CREA EL PROGRAMA (junto al .exe)

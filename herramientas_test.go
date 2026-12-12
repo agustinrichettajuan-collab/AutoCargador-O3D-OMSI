@@ -72,3 +72,39 @@ func TestRespaldo(t *testing.T) {
 		t.Fatal(n, err, string(b))
 	}
 }
+
+func TestCompararO3D(t *testing.T) {
+	d := t.TempDir()
+	x := filepath.Join(d, "t.x")
+	os.WriteFile(x, []byte(xPrueba), 0644)
+	a, _, err := convertirNativo(x, filepath.Join(d, "a.o3d"), opcionesNativo{Op: [8]bool{4: true, 6: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := convertirNativo(x, filepath.Join(d, "b.o3d"), opcionesNativo{Op: [8]bool{4: true, 6: true}, Invertir: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ra, ok, err := leerResumenO3D(a)
+	if err != nil || !ok || ra.CarasOK < 0.99 {
+		t.Fatalf("caras de A: %v %v %v", ra.CarasOK, ok, err)
+	}
+	rb, _, _ := leerResumenO3D(b)
+	if rb.CarasOK > 0.01 {
+		t.Fatalf("B debía estar al revés: %v", rb.CarasOK)
+	}
+	txt, err := compararO3D(a, b)
+	if err != nil || !strings.Contains(txt, "≠") {
+		t.Fatal(err, txt)
+	}
+	same, _ := compararO3D(a, a)
+	if !strings.Contains(same, "equivalentes") {
+		t.Fatal(same)
+	}
+	cfg := filepath.Join(d, "c.cfg")
+	os.WriteFile(cfg, []byte("[mesh]\r\nBus\\CROMADO.o3d\r\nx\r\n"), 0644)
+	r, _ := buscarEnCfg(cfg, "cromado")
+	if len(r) != 1 || !strings.HasPrefix(r[0], "línea 2") {
+		t.Fatal(r)
+	}
+}
